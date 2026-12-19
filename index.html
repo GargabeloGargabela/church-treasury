@@ -1,0 +1,772 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#0f766e" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>أمين صندوق الخدمة — إدارة مالية متكاملة للكنيسة</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./styles/app.css" />
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" href="./icon.svg" type="image/svg+xml" />
+</head>
+<body class="min-h-screen pb-28 md:pb-6">
+
+  <!-- AUTH OVERLAY -->
+  <div id="authOverlay" class="hidden fixed inset-0 z-50 bg-slate-900/95 flex items-center justify-center p-4">
+    <div class="bg-white rounded-3xl max-w-md w-full p-7 text-center shadow-2xl space-y-4">
+      <div class="w-16 h-16 mx-auto rounded-2xl bg-teal-700 text-amber-300 flex items-center justify-center text-3xl shadow-md">⛪</div>
+      <h1 class="text-xl font-extrabold text-slate-800">أمين صندوق الخدمة</h1>
+      <p class="text-xs text-slate-500 leading-relaxed">سجّل الدخول بحساب Google المربوط بالخدمة للوصول إلى السجلات المالية ومزامنتها سحابياً وأوفلاين.</p>
+      <button id="btnGoogleSignIn" type="button" class="w-full py-3 px-4 rounded-xl bg-teal-700 hover:bg-teal-800 text-white font-bold text-sm shadow transition">تسجيل الدخول بحساب Google</button>
+      <p id="authErrorText" class="hidden text-xs font-bold text-rose-600"></p>
+    </div>
+  </div>
+
+  <!-- FRIENDLY MAINTENANCE OVERLAY -->
+  <div id="maintenanceOverlay" class="hidden fixed inset-0 z-50 bg-slate-900/95 flex items-center justify-center p-4">
+    <div class="bg-white rounded-3xl max-w-md w-full p-7 text-center shadow-2xl space-y-4">
+      <div class="w-16 h-16 mx-auto rounded-2xl bg-amber-100 text-amber-600 flex items-center justify-center text-3xl shadow-sm">🛠️</div>
+      <h2 class="text-xl font-extrabold text-slate-800">التطبيق قيد الصيانة حالياً</h2>
+      <p class="text-xs text-slate-500 leading-relaxed">نقوم ببعض التحديثات والمراجعة الدورية لتحسين الخدمة. يرجى المحاولة مرة أخرى لاحقاً.</p>
+      <button id="btnMaintSignOut" type="button" class="hidden w-full py-2.5 px-4 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs transition">تسجيل الخروج</button>
+    </div>
+  </div>
+
+  <!-- NO ACCESS OVERLAY (Signed in, but email not assigned to any service) -->
+  <div id="noAccessOverlay" class="hidden fixed inset-0 z-50 bg-slate-900/95 flex items-center justify-center p-4">
+    <div class="bg-white rounded-3xl max-w-md w-full p-7 text-center shadow-2xl space-y-4">
+      <div class="w-16 h-16 mx-auto rounded-2xl bg-slate-100 text-slate-600 flex items-center justify-center text-3xl shadow-sm">📩</div>
+      <h2 class="text-lg font-extrabold text-slate-800">حسابك غير مربوط بخدمة بعد</h2>
+      <p id="noAccessEmail" class="text-xs font-bold text-teal-700" dir="ltr"></p>
+      <p class="text-xs text-slate-500 leading-relaxed">تواصل مع مسؤول التطبيق لإضافة إيميلك وربطه بخدمتك، ثم أعد المحاولة.</p>
+      <button id="btnNoAccessSignOut" type="button" class="w-full py-2.5 px-4 rounded-xl bg-slate-800 hover:bg-slate-900 text-white font-bold text-xs transition">تسجيل الخروج</button>
+    </div>
+  </div>
+
+  <!-- Clean Top Bar -->
+  <header id="appHeader" class="sticky top-0 z-30 srv-header text-white shadow-md transition-colors">
+    <div class="max-w-7xl mx-auto px-4 py-3 flex items-center justify-between gap-3">
+      <div class="flex items-center gap-3 min-w-0">
+        <div id="headerLogoWrap" class="w-10 h-10 rounded-xl bg-white/15 border border-white/25 flex items-center justify-center shrink-0 overflow-hidden text-xl">⛪</div>
+        <div class="min-w-0">
+          <div class="flex items-center gap-2">
+            <h1 class="text-base md:text-lg font-bold truncate">أمين صندوق الخدمة</h1>
+            <span id="modeBadge" class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-white/20 text-amber-200 shrink-0">وضع محلي</span>
+          </div>
+          <p id="userEmailLabel" class="text-[11px] text-teal-100/90 truncate">حسابات نظيفة وجاهزة للشغل</p>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-2 shrink-0">
+        <div class="flex items-center bg-black/25 rounded-xl px-2 py-1 border border-white/20">
+          <label for="serviceSelector" class="sr-only">اختر الخدمة</label>
+          <select id="serviceSelector" class="bg-transparent text-white text-xs md:text-sm font-bold px-1.5 py-1 focus:outline-none cursor-pointer max-w-[160px]"></select>
+        </div>
+        <button id="btnSettingsModal" type="button" title="الإعدادات والنسخ الاحتياطي" class="p-2 bg-white/15 hover:bg-white/25 rounded-xl transition text-base leading-none">⚙️</button>
+      </div>
+    </div>
+  </header>
+
+  <!-- App Shell: Desktop Sidebar + Main Content -->
+  <div class="max-w-7xl mx-auto md:flex md:gap-6 md:px-4 md:py-5">
+
+    <!-- Desktop Sidebar -->
+    <aside class="hidden md:flex md:flex-col md:w-60 shrink-0 bg-white rounded-2xl shadow-sm border border-slate-200/80 p-3 h-fit sticky top-20 space-y-1">
+      <p class="text-[11px] font-bold text-slate-400 px-3 py-1">القائمة الرئيسية</p>
+      <button data-tab="dashboard" class="side-btn w-full text-right px-3 py-2.5 rounded-xl text-sm font-semibold text-slate-700 hover:bg-slate-50 flex items-center gap-2.5 transition"><span>🏠</span><span>لوحة المتابعة</span></button>
+      <button data-tab="dues" class="side-btn w-full text-right px-3 py-2.5 rounded-xl text-sm font-semibold text-slate-700 hover:bg-slate-50 flex items-center gap-2.5 transition"><span>💳</span><span>الشهريات والميزانية</span></button>
+      <button data-tab="donations" class="side-btn w-full text-right px-3 py-2.5 rounded-xl text-sm font-semibold text-slate-700 hover:bg-slate-50 flex items-center gap-2.5 transition"><span>🤝</span><span>التبرعات</span></button>
+      <button data-tab="expenses" class="side-btn w-full text-right px-3 py-2.5 rounded-xl text-sm font-semibold text-slate-700 hover:bg-slate-50 flex items-center gap-2.5 transition"><span>💸</span><span>المصاريف</span></button>
+      <button data-tab="servants" class="side-btn w-full text-right px-3 py-2.5 rounded-xl text-sm font-semibold text-slate-700 hover:bg-slate-50 flex items-center gap-2.5 transition"><span>👥</span><span>أسماء الخدام</span></button>
+      <button data-tab="ledger" class="side-btn w-full text-right px-3 py-2.5 rounded-xl text-sm font-semibold text-slate-700 hover:bg-slate-50 flex items-center gap-2.5 transition"><span>📊</span><span>السجل والتقارير</span></button>
+
+      <div class="write-only hidden pt-3 mt-3 border-t border-slate-100 space-y-1.5">
+        <p class="text-[11px] font-bold text-purple-700 px-3">إدارة الخدمة</p>
+        <button id="btnOwnerPanelSide" type="button" class="owner-only w-full text-right px-3 py-2.5 rounded-xl text-xs font-bold bg-purple-50 text-purple-900 hover:bg-purple-100 flex items-center gap-2 transition"><span>👑</span><span>شاشة المالك والصلاحيات</span></button>
+        <button id="btnManageServicesSide" type="button" class="w-full text-right px-3 py-2.5 rounded-xl text-xs font-bold bg-teal-50 text-teal-900 hover:bg-teal-100 flex items-center gap-2 transition"><span>⛪</span><span>الخدمات واللوجو والألوان</span></button>
+      </div>
+    </aside>
+
+    <!-- Main Content -->
+    <main class="flex-1 min-w-0 px-4 py-4 md:p-0">
+
+      <!-- Owner Empty State (when 0 services exist) -->
+      <div id="emptyServicesState" class="hidden bg-white rounded-2xl p-8 text-center shadow-sm border border-slate-200 space-y-3 mb-5">
+        <div class="text-4xl">⛪</div>
+        <h2 class="text-lg font-extrabold text-slate-800">ابدأ بإضافة أول خدمة في الكنيسة</h2>
+        <p class="text-xs text-slate-500">المشروع يبدأ بدون أي بيانات تجريبية. أضف الخدمة الأولى وحدد قيمة الشهرية واللوجو والألوان.</p>
+        <button id="btnEmptyAddService" type="button" class="owner-only px-5 py-2.5 rounded-xl srv-btn-primary text-xs font-bold shadow-sm">+ إضافة أول خدمة</button>
+      </div>
+
+      <!-- Viewer Banner -->
+      <div id="viewerNotice" class="hidden mb-4 bg-amber-50 border border-amber-200 text-amber-900 rounded-2xl px-4 py-2.5 text-xs font-bold">
+        أنت تتصفح هذه الخدمة بصلاحية «مشاهدة فقط» — يمكنك متابعة التقارير والطباعة وتصدير Excel بدون تعديل.
+      </div>
+
+      <!-- Active Service Banner & Clean Action Bars -->
+      <div id="serviceBanner" class="mb-5 bg-white rounded-2xl p-4 shadow-sm border border-slate-200/80 space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <div class="flex items-center gap-2 flex-wrap">
+              <span id="bannerLogoWrap" class="inline-flex items-center justify-center w-7 h-7 rounded-lg overflow-hidden shrink-0"><span class="w-2.5 h-2.5 rounded-full srv-btn-primary inline-block"></span></span>
+              <h2 id="activeServiceTitle" class="text-lg font-extrabold text-slate-800"></h2>
+              <span id="activeServiceFeeBadge" class="text-xs font-bold bg-teal-50 text-teal-800 border border-teal-200 px-2.5 py-0.5 rounded-full"></span>
+              <span id="activeMonthLockBadge" class="hidden text-xs font-bold bg-rose-50 text-rose-700 border border-rose-200 px-2.5 py-0.5 rounded-full">الشهر مقفول 🔒</span>
+            </div>
+            <p id="activeServiceMeta" class="text-xs text-slate-500 mt-0.5"></p>
+          </div>
+
+          <!-- Mobile Owner & Logo Shortcuts -->
+          <div class="write-only hidden md:hidden grid grid-cols-2 gap-2 w-full">
+            <button id="btnOwnerPanelMob" type="button" class="owner-only px-2.5 py-2 rounded-xl bg-purple-600 text-white text-xs font-bold text-center">👑 المالك</button>
+            <button id="btnManageServicesMob" type="button" class="px-2.5 py-2 rounded-xl bg-teal-700 text-white text-xs font-bold text-center">🎨 اللوجو والخدمات</button>
+          </div>
+        </div>
+
+        <!-- Grouped & Tidy Toolbar -->
+        <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-2.5 pt-2.5 border-t border-slate-100">
+          <div class="write-only grid grid-cols-3 md:flex md:flex-wrap items-center gap-2">
+            <button type="button" data-quick-tab="dues" class="quick-nav px-2 md:px-3 py-2 md:py-1.5 rounded-xl srv-btn-primary text-[11px] md:text-xs font-bold text-center whitespace-nowrap shadow-xs transition">+ دفع شهرية</button>
+            <button type="button" data-quick-tab="donations" class="quick-nav px-2 md:px-3 py-2 md:py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] md:text-xs font-bold text-center whitespace-nowrap shadow-xs transition">+ تبرع</button>
+            <button type="button" data-quick-tab="expenses" class="quick-nav px-2 md:px-3 py-2 md:py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-[11px] md:text-xs font-bold text-center whitespace-nowrap shadow-xs transition">- مصروف</button>
+          </div>
+          <div class="grid grid-cols-4 md:flex md:flex-wrap items-center gap-1.5 md:gap-2">
+            <button id="btnWhatsappShare" type="button" class="px-1.5 md:px-3 py-2 md:py-1.5 rounded-xl bg-green-600 hover:bg-green-700 text-white text-[11px] md:text-xs font-bold text-center whitespace-nowrap transition">💬 واتساب</button>
+            <button id="btnPrintReport" type="button" class="px-1.5 md:px-3 py-2 md:py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-[11px] md:text-xs font-bold text-center whitespace-nowrap transition">🖨️ طباعة</button>
+            <button id="btnExportExcel" type="button" class="px-1.5 md:px-3 py-2 md:py-1.5 rounded-xl srv-btn-accent text-[11px] md:text-xs font-bold text-center whitespace-nowrap transition">📥 Excel</button>
+            <button id="btnSyncSheets" type="button" class="px-1.5 md:px-3 py-2 md:py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] md:text-xs font-bold text-center whitespace-nowrap transition">🔄 Sheets</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- TAB 1: DASHBOARD -->
+      <section id="tab-dashboard" class="tab-panel space-y-5 animate-fade">
+        <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 md:gap-4">
+          <div class="bg-white rounded-2xl p-4 shadow-sm border border-slate-200/80">
+            <p class="text-xs font-semibold text-slate-500">الرصيد الحالي للخدمة</p>
+            <p id="kpiBalance" class="text-2xl font-extrabold text-teal-700 mt-1">0 ج.م</p>
+            <p id="kpiBudgetSub" class="text-[11px] text-slate-400 mt-1">ميزانية الكنيسة: 0 ج.م</p>
+          </div>
+          <div class="bg-white rounded-2xl p-4 shadow-sm border border-slate-200/80">
+            <p class="text-xs font-semibold text-slate-500">إجمالي الشهريات</p>
+            <p id="kpiDues" class="text-2xl font-extrabold text-emerald-600 mt-1">0 ج.م</p>
+            <p id="kpiDuesCount" class="text-[11px] text-slate-400 mt-1">0 عملية</p>
+          </div>
+          <div class="bg-white rounded-2xl p-4 shadow-sm border border-slate-200/80">
+            <p class="text-xs font-semibold text-slate-500">إجمالي التبرعات</p>
+            <p id="kpiDonations" class="text-2xl font-extrabold text-indigo-600 mt-1">0 ج.م</p>
+            <p id="kpiDonationsCount" class="text-[11px] text-slate-400 mt-1">0 عملية</p>
+          </div>
+          <div class="bg-white rounded-2xl p-4 shadow-sm border border-slate-200/80">
+            <p class="text-xs font-semibold text-slate-500">إجمالي المصاريف</p>
+            <p id="kpiExpenses" class="text-2xl font-extrabold text-rose-600 mt-1">0 ج.م</p>
+            <p id="kpiExpensesCount" class="text-[11px] text-slate-400 mt-1">0 عملية</p>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
+          <div class="bg-white rounded-2xl p-4 md:p-5 shadow-sm border border-slate-200/80">
+            <h3 class="font-bold text-slate-800 text-sm mb-2">مقارنة الداخل والمصاريف (آخر 6 شهور)</h3>
+            <div class="relative h-56"><canvas id="chartCashflow"></canvas></div>
+          </div>
+          <div class="bg-white rounded-2xl p-4 md:p-5 shadow-sm border border-slate-200/80">
+            <h3 class="font-bold text-slate-800 text-sm mb-2">توزيع المصروفات حسب النوع</h3>
+            <div class="relative h-56"><canvas id="chartExpenses"></canvas></div>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
+          <div class="bg-white rounded-2xl p-4 md:p-5 shadow-sm border border-slate-200/80">
+            <div class="flex items-center justify-between gap-2 mb-3">
+              <div>
+                <h3 class="font-bold text-slate-800">شهريات الشهر الحالي (الخدام النشطين)</h3>
+                <p id="dashMonthLabel" class="text-xs text-slate-500"></p>
+              </div>
+              <div class="flex items-center gap-2">
+                <span id="dashPaidRatio" class="text-xs font-bold px-2.5 py-1 rounded-full bg-teal-50 text-teal-800"></span>
+                <button id="btnToggleMonthLock" type="button" class="owner-only hidden text-[11px] font-bold px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700"></button>
+              </div>
+            </div>
+            <div id="dashServantsChecklist" class="space-y-2 max-h-80 overflow-y-auto pr-1"></div>
+          </div>
+
+          <div class="bg-white rounded-2xl p-4 md:p-5 shadow-sm border border-slate-200/80">
+            <div class="flex items-center justify-between gap-2 mb-3">
+              <h3 class="font-bold text-slate-800">أحدث المعاملات</h3>
+              <button type="button" data-quick-tab="ledger" class="quick-nav text-xs font-bold text-teal-700 hover:underline">عرض الكل</button>
+            </div>
+            <div id="dashRecentTx" class="space-y-2 max-h-80 overflow-y-auto pr-1"></div>
+          </div>
+        </div>
+
+        <div class="bg-white rounded-2xl p-4 md:p-5 shadow-sm border border-slate-200/80">
+          <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+            <div>
+              <h3 class="font-bold text-slate-800">الخدمات المتاحة لك</h3>
+              <p class="text-xs text-slate-500">اضغط على أي خدمة للانتقال إليها</p>
+            </div>
+            <div class="flex items-center gap-2 flex-wrap">
+              <button id="btnCarryoverBalance" type="button" class="write-only text-xs font-bold px-3 py-1.5 rounded-xl bg-amber-100 hover:bg-amber-200 text-amber-900 transition">ترحيل رصيد افتتاحي</button>
+              <button id="btnExportAllExcel" type="button" class="text-xs font-bold px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 transition">تصدير خدماتي Excel</button>
+            </div>
+          </div>
+          <div id="allServicesGrid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3"></div>
+        </div>
+      </section>
+
+      <!-- TAB 2: DUES & CHURCH BUDGET -->
+      <section id="tab-dues" class="tab-panel hidden space-y-5 animate-fade">
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+          <div class="lg:col-span-5 bg-white rounded-2xl p-5 shadow-sm border border-slate-200/80 write-only">
+            <h3 class="text-base font-extrabold text-slate-800 mb-1">تسجيل دفع شهرية خادم</h3>
+            <p class="text-xs text-slate-500 mb-4">اختر اسم الخادم والشهر وسيتم تسجيل الدفع بالتاريخ</p>
+            <form id="formDue" class="space-y-3.5">
+              <div>
+                <label for="dueServantId" class="block text-xs font-bold text-slate-700 mb-1">اسم الخادم *</label>
+                <select id="dueServantId" required class="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm bg-white outline-none"></select>
+              </div>
+              <div class="grid grid-cols-2 gap-3">
+                <div>
+                  <label for="dueMonth" class="block text-xs font-bold text-slate-700 mb-1">عن شهر *</label>
+                  <select id="dueMonth" required class="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm bg-white outline-none"></select>
+                </div>
+                <div>
+                  <label for="dueYear" class="block text-xs font-bold text-slate-700 mb-1">السنة *</label>
+                  <input id="dueYear" type="number" min="2020" max="2040" required class="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm outline-none" />
+                </div>
+              </div>
+              <div id="dueStatusHint" class="hidden text-xs font-semibold px-3 py-2 rounded-xl"></div>
+              <div class="grid grid-cols-2 gap-3">
+                <div>
+                  <label for="dueAmount" class="block text-xs font-bold text-slate-700 mb-1">المبلغ (ج.م) *</label>
+                  <input id="dueAmount" type="number" step="0.5" min="1" required class="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm font-bold outline-none" />
+                </div>
+                <div>
+                  <label for="dueDate" class="block text-xs font-bold text-slate-700 mb-1">تاريخ الدفع *</label>
+                  <input id="dueDate" type="date" required class="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm outline-none" />
+                </div>
+              </div>
+              <div>
+                <label for="dueNotes" class="block text-xs font-bold text-slate-700 mb-1">ملاحظات (اختياري)</label>
+                <input id="dueNotes" type="text" placeholder="مثال: نقدي أو تحويل" class="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm outline-none" />
+              </div>
+              <button type="submit" class="w-full py-3 rounded-xl srv-btn-primary font-bold text-sm shadow-sm transition">حفظ دفع الشهرية</button>
+            </form>
+
+            <hr class="my-5 border-slate-200" />
+            <h4 class="text-sm font-extrabold text-slate-800 mb-1">استلام ميزانية الشهر من الكنيسة</h4>
+            <p class="text-xs text-slate-500 mb-3">سجّل المبلغ الوارد من الكنيسة للخدمة</p>
+            <form id="formBudget" class="space-y-3">
+              <div class="grid grid-cols-2 gap-3">
+                <div>
+                  <label for="budgetMonth" class="block text-xs font-bold text-slate-700 mb-1">عن شهر *</label>
+                  <select id="budgetMonth" required class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm bg-white outline-none"></select>
+                </div>
+                <div>
+                  <label for="budgetYear" class="block text-xs font-bold text-slate-700 mb-1">السنة *</label>
+                  <input id="budgetYear" type="number" min="2020" max="2040" required class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm outline-none" />
+                </div>
+              </div>
+              <div class="grid grid-cols-2 gap-3">
+                <div>
+                  <label for="budgetAmount" class="block text-xs font-bold text-slate-700 mb-1">المبلغ (ج.م) *</label>
+                  <input id="budgetAmount" type="number" step="0.5" min="1" required placeholder="1000" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm font-bold outline-none" />
+                </div>
+                <div>
+                  <label for="budgetDate" class="block text-xs font-bold text-slate-700 mb-1">تاريخ الاستلام *</label>
+                  <input id="budgetDate" type="date" required class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm outline-none" />
+                </div>
+              </div>
+              <div>
+                <label for="budgetNotes" class="block text-xs font-bold text-slate-700 mb-1">ملاحظات</label>
+                <input id="budgetNotes" type="text" placeholder="دفعة شهرية من صندوق الكنيسة" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm outline-none" />
+              </div>
+              <button type="submit" class="w-full py-2.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold text-xs shadow-sm transition">+ تسجيل ميزانية الكنيسة</button>
+            </form>
+          </div>
+
+          <div class="lg:col-span-7 bg-white rounded-2xl p-5 shadow-sm border border-slate-200/80">
+            <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+              <div>
+                <h3 class="text-base font-extrabold text-slate-800">جدول متابعة الشهريات</h3>
+                <p class="text-xs text-slate-500">اضغط على أي خلية فارغة لتسجيل الشهرية بسرعة</p>
+              </div>
+              <div class="flex items-center gap-2">
+                <label for="matrixYearSelect" class="text-xs font-bold text-slate-600">السنة:</label>
+                <select id="matrixYearSelect" class="rounded-lg border border-slate-300 px-2.5 py-1 text-xs font-bold bg-white"></select>
+              </div>
+            </div>
+            <div class="overflow-x-auto"><table class="w-full text-xs text-right border-collapse" id="duesMatrixTable"></table></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 3: DONATIONS -->
+      <section id="tab-donations" class="tab-panel hidden space-y-5 animate-fade">
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+          <div class="lg:col-span-5 bg-white rounded-2xl p-5 shadow-sm border border-slate-200/80 write-only">
+            <h3 class="text-base font-extrabold text-slate-800 mb-1">إضافة تبرع للخدمة</h3>
+            <p class="text-xs text-slate-500 mb-4">سجّل تبرع إضافي من خادم برقم مخصص أو تبرع عام</p>
+            <form id="formDonation" class="space-y-3.5">
+              <div>
+                <label class="block text-xs font-bold text-slate-700 mb-1.5">مصدر التبرع *</label>
+                <div class="grid grid-cols-2 gap-2">
+                  <label class="cursor-pointer"><input type="radio" name="donorType" value="servant" checked class="peer sr-only" /><div class="text-center py-2 px-3 rounded-xl border border-slate-300 text-xs font-bold peer-checked:bg-indigo-50 peer-checked:border-indigo-600 peer-checked:text-indigo-700">خادم من الخدمة</div></label>
+                  <label class="cursor-pointer"><input type="radio" name="donorType" value="other" class="peer sr-only" /><div class="text-center py-2 px-3 rounded-xl border border-slate-300 text-xs font-bold peer-checked:bg-indigo-50 peer-checked:border-indigo-600 peer-checked:text-indigo-700">متبرع آخر / عام</div></label>
+                </div>
+              </div>
+              <div id="donorServantWrap">
+                <label for="donServantId" class="block text-xs font-bold text-slate-700 mb-1">اختر اسم الخادم *</label>
+                <select id="donServantId" class="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm bg-white outline-none"></select>
+              </div>
+              <div id="donorCustomWrap" class="hidden">
+                <label for="donCustomName" class="block text-xs font-bold text-slate-700 mb-1">اسم المتبرع *</label>
+                <input id="donCustomName" type="text" placeholder="مثال: فاعل خير" class="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm outline-none" />
+              </div>
+              <div class="grid grid-cols-2 gap-3">
+                <div>
+                  <label for="donAmount" class="block text-xs font-bold text-slate-700 mb-1">المبلغ (ج.م) *</label>
+                  <input id="donAmount" type="number" step="0.5" min="1" required class="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm font-bold outline-none" />
+                </div>
+                <div>
+                  <label for="donDate" class="block text-xs font-bold text-slate-700 mb-1">تاريخ التبرع *</label>
+                  <input id="donDate" type="date" required class="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm outline-none" />
+                </div>
+              </div>
+              <div>
+                <label for="donCategory" class="block text-xs font-bold text-slate-700 mb-1">غرض التبرع</label>
+                <select id="donCategory" class="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm bg-white outline-none">
+                  <option value="تبرع عام للخدمة">تبرع عام للخدمة</option>
+                  <option value="دعم رحلة / مؤتمر">دعم رحلة / مؤتمر</option>
+                  <option value="مساعدات وافتقاد">مساعدات وافتقاد</option>
+                  <option value="هدايا وحفلات">هدايا وحفلات</option>
+                  <option value="تجهيزات وأدوات">تجهيزات وأدوات</option>
+                  <option value="أخرى">أخرى</option>
+                </select>
+              </div>
+              <div>
+                <label for="donNotes" class="block text-xs font-bold text-slate-700 mb-1">ملاحظات</label>
+                <input id="donNotes" type="text" class="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm outline-none" />
+              </div>
+              <button type="submit" class="w-full py-3 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-sm shadow-sm transition">حفظ التبرع</button>
+            </form>
+          </div>
+          <div class="lg:col-span-7 bg-white rounded-2xl p-5 shadow-sm border border-slate-200/80">
+            <div class="flex items-center justify-between mb-3">
+              <h3 class="text-base font-extrabold text-slate-800">سجل التبرعات</h3>
+              <span id="donationsTotalBadge" class="text-xs font-bold bg-indigo-50 text-indigo-700 px-3 py-1 rounded-full"></span>
+            </div>
+            <div id="donationsList" class="space-y-2.5 max-h-[500px] overflow-y-auto pr-1"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 4: EXPENSES -->
+      <section id="tab-expenses" class="tab-panel hidden space-y-5 animate-fade">
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+          <div class="lg:col-span-5 bg-white rounded-2xl p-5 shadow-sm border border-slate-200/80 write-only">
+            <h3 class="text-base font-extrabold text-slate-800 mb-1">إضافة مصروف جديد</h3>
+            <p class="text-xs text-slate-500 mb-4">سجّل مصروفات الخدمة بأنواعها مع التاريخ</p>
+            <form id="formExpense" class="space-y-3.5">
+              <div>
+                <label for="expCategory" class="block text-xs font-bold text-slate-700 mb-1">نوع المصروف *</label>
+                <select id="expCategory" required class="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm bg-white outline-none">
+                  <option value="هدايا ومسابقات">هدايا ومسابقات</option>
+                  <option value="رحلات ومؤتمرات">رحلات ومؤتمرات</option>
+                  <option value="أدوات وقرطاسية ومطبوعات">أدوات وقرطاسية ومطبوعات</option>
+                  <option value="ضيافة ومأكولات">ضيافة ومأكولات</option>
+                  <option value="افتقاد ومساعدات">افتقاد ومساعدات</option>
+                  <option value="صيانة وتجهيزات">صيانة وتجهيزات</option>
+                  <option value="مواصلات وانتقالات">مواصلات وانتقالات</option>
+                  <option value="أخرى">أخرى</option>
+                </select>
+              </div>
+              <div>
+                <label for="expTitle" class="block text-xs font-bold text-slate-700 mb-1">بيان المصروف *</label>
+                <input id="expTitle" type="text" required placeholder="مثال: شراء جوائز المسابقة" class="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm outline-none" />
+              </div>
+              <div class="grid grid-cols-2 gap-3">
+                <div>
+                  <label for="expAmount" class="block text-xs font-bold text-slate-700 mb-1">المبلغ (ج.م) *</label>
+                  <input id="expAmount" type="number" step="0.5" min="1" required class="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm font-bold outline-none" />
+                </div>
+                <div>
+                  <label for="expDate" class="block text-xs font-bold text-slate-700 mb-1">تاريخ الصرف *</label>
+                  <input id="expDate" type="date" required class="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm outline-none" />
+                </div>
+              </div>
+              <div>
+                <label for="expNotes" class="block text-xs font-bold text-slate-700 mb-1">ملاحظات / المستلم</label>
+                <input id="expNotes" type="text" class="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm outline-none" />
+              </div>
+              <button type="submit" class="w-full py-3 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold text-sm shadow-sm transition">حفظ المصروف</button>
+            </form>
+          </div>
+          <div class="lg:col-span-7 bg-white rounded-2xl p-5 shadow-sm border border-slate-200/80">
+            <div class="flex items-center justify-between mb-3">
+              <h3 class="text-base font-extrabold text-slate-800">سجل المصروفات</h3>
+              <span id="expensesTotalBadge" class="text-xs font-bold bg-rose-50 text-rose-700 px-3 py-1 rounded-full"></span>
+            </div>
+            <div id="expensesCategorySummary" class="flex flex-wrap gap-2 mb-3"></div>
+            <div id="expensesList" class="space-y-2.5 max-h-[460px] overflow-y-auto pr-1"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 5: SERVANTS -->
+      <section id="tab-servants" class="tab-panel hidden space-y-5 animate-fade">
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+          <div class="lg:col-span-4 bg-white rounded-2xl p-5 shadow-sm border border-slate-200/80 write-only">
+            <h3 class="text-base font-extrabold text-slate-800 mb-1">إضافة خادم للخدمة</h3>
+            <p class="text-xs text-slate-500 mb-4">أضف أسماء الخدام لتظهر في قوائم الشهريات</p>
+            <form id="formServant" class="space-y-3.5">
+              <div>
+                <label for="srvName" class="block text-xs font-bold text-slate-700 mb-1">اسم الخادم *</label>
+                <input id="srvName" type="text" required class="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm outline-none" />
+              </div>
+              <div>
+                <label for="srvPhone" class="block text-xs font-bold text-slate-700 mb-1">رقم الموبايل</label>
+                <input id="srvPhone" type="tel" class="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm outline-none" />
+              </div>
+              <div>
+                <label for="srvRole" class="block text-xs font-bold text-slate-700 mb-1">الصفة / الفصل</label>
+                <input id="srvRole" type="text" class="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm outline-none" />
+              </div>
+              <button type="submit" class="w-full py-3 rounded-xl srv-btn-primary font-bold text-sm shadow-sm transition">إضافة الخادم</button>
+            </form>
+          </div>
+          <div class="lg:col-span-8 bg-white rounded-2xl p-5 shadow-sm border border-slate-200/80">
+            <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+              <h3 class="text-base font-extrabold text-slate-800">قائمة خدام الخدمة (<span id="servantsCount">0</span>)</h3>
+              <input id="srvSearch" type="search" placeholder="ابحث عن اسم خادم..." class="rounded-xl border border-slate-300 px-3 py-1.5 text-xs w-52 outline-none" />
+            </div>
+            <div id="servantsList" class="grid grid-cols-1 sm:grid-cols-2 gap-3 max-h-[520px] overflow-y-auto pr-1"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 6: LEDGER -->
+      <section id="tab-ledger" class="tab-panel hidden space-y-4 animate-fade">
+        <div class="bg-white rounded-2xl p-4 md:p-5 shadow-sm border border-slate-200/80">
+          <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
+            <div>
+              <h3 class="text-base font-extrabold text-slate-800">السجل المالي الكامل بالتاريخ</h3>
+              <p class="text-xs text-slate-500">فلترة وتصدير كل حركات الخدمة</p>
+            </div>
+            <button id="btnExportFilteredExcel" type="button" class="px-3.5 py-2 rounded-xl srv-btn-primary text-xs font-bold transition">تصدير هذا السجل Excel</button>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5 mb-4 bg-slate-50 p-3 rounded-xl border border-slate-200/70">
+            <select id="filterType" class="rounded-lg border border-slate-300 px-2.5 py-2 text-xs font-semibold bg-white">
+              <option value="all">كل الأنواع</option>
+              <option value="due">شهريات الخدام</option>
+              <option value="budget">ميزانية الكنيسة</option>
+              <option value="donation">التبرعات</option>
+              <option value="expense">المصاريف</option>
+              <option value="opening">رصيد افتتاحي</option>
+            </select>
+            <input id="filterFrom" type="date" class="rounded-lg border border-slate-300 px-2.5 py-2 text-xs bg-white" />
+            <input id="filterTo" type="date" class="rounded-lg border border-slate-300 px-2.5 py-2 text-xs bg-white" />
+            <input id="filterQuery" type="search" placeholder="بحث..." class="rounded-lg border border-slate-300 px-2.5 py-2 text-xs bg-white" />
+            <button id="btnResetFilters" type="button" class="rounded-lg bg-slate-200 hover:bg-slate-300 text-slate-700 text-xs font-bold py-2 transition">إعادة ضبط</button>
+          </div>
+          <div id="ledgerSummaryBar" class="flex flex-wrap gap-3 text-xs font-bold mb-3"></div>
+          <div class="overflow-x-auto">
+            <table class="w-full text-xs md:text-sm text-right border-collapse">
+              <thead>
+                <tr class="bg-slate-100 text-slate-700 border-b border-slate-200">
+                  <th class="p-2.5 font-bold">التاريخ</th>
+                  <th class="p-2.5 font-bold">النوع</th>
+                  <th class="p-2.5 font-bold">الاسم / البيان</th>
+                  <th class="p-2.5 font-bold">التفاصيل والتدقيق</th>
+                  <th class="p-2.5 font-bold">المبلغ</th>
+                  <th class="p-2.5 font-bold text-center write-only">إجراء</th>
+                </tr>
+              </thead>
+              <tbody id="ledgerTableBody" class="divide-y divide-slate-100"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+    </main>
+  </div>
+
+  <!-- Printable A4 Report Area -->
+  <div id="printReportArea" class="hidden p-8 text-slate-900 bg-white"></div>
+
+  <!-- Mobile Bottom Navigation with Emojis -->
+  <nav id="mobileNav" class="md:hidden fixed bottom-0 inset-x-0 z-30 bg-white border-t border-slate-200 shadow-lg grid grid-cols-6 px-1.5 py-3">
+    <button data-tab="dashboard" class="mob-nav-btn flex flex-col items-center gap-1 py-1.5 rounded-xl text-xs font-bold"><span class="text-xl leading-none">🏠</span><span>الرئيسية</span></button>
+    <button data-tab="dues" class="mob-nav-btn flex flex-col items-center gap-1 py-1.5 rounded-xl text-xs font-bold"><span class="text-xl leading-none">💳</span><span>الشهريات</span></button>
+    <button data-tab="donations" class="mob-nav-btn flex flex-col items-center gap-1 py-1.5 rounded-xl text-xs font-bold"><span class="text-xl leading-none">🤝</span><span>التبرعات</span></button>
+    <button data-tab="expenses" class="mob-nav-btn flex flex-col items-center gap-1 py-1.5 rounded-xl text-xs font-bold"><span class="text-xl leading-none">💸</span><span>المصاريف</span></button>
+    <button data-tab="servants" class="mob-nav-btn flex flex-col items-center gap-1 py-1.5 rounded-xl text-xs font-bold"><span class="text-xl leading-none">👥</span><span>الخدام</span></button>
+    <button data-tab="ledger" class="mob-nav-btn flex flex-col items-center gap-1 py-1.5 rounded-xl text-xs font-bold"><span class="text-xl leading-none">📊</span><span>السجل</span></button>
+  </nav>
+
+  <!-- MODAL: OWNER ADMIN PANEL -->
+  <div id="modalOwnerPanel" class="hidden fixed inset-0 z-50 bg-slate-900/55 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-2xl w-full p-5 shadow-xl max-h-[90vh] overflow-y-auto space-y-4">
+      <div class="flex items-center justify-between">
+        <div>
+          <h3 class="text-lg font-extrabold text-purple-900">👑 شاشة المالك — إدارة المستخدمين والصلاحيات</h3>
+          <p class="text-xs text-slate-500">أضف أو عدّل أو أوقف إيميلات Google للأمناء والمشرفين</p>
+        </div>
+        <button type="button" class="close-modal p-1.5 rounded-lg hover:bg-slate-100 text-slate-500">✕</button>
+      </div>
+
+      <div class="p-3 rounded-xl bg-amber-50 border border-amber-200 flex items-center justify-between gap-2">
+        <div>
+          <p class="text-xs font-bold text-amber-900">وضع الصيانة العام</p>
+          <p class="text-[11px] text-amber-700">إظهار شاشة «التطبيق قيد الصيانة» لكل المستخدمين ما عدا المالك</p>
+        </div>
+        <button id="btnToggleGlobalMaint" type="button" class="px-3 py-1.5 rounded-xl text-xs font-bold bg-amber-200 text-amber-950">مغلق</button>
+      </div>
+
+      <form id="formAddUserPerm" class="space-y-3 bg-purple-50/70 p-4 rounded-xl border border-purple-200">
+        <input id="permEditingOldEmail" type="hidden" />
+        <p class="text-xs font-bold text-purple-900">إضافة / تعديل صلاحية مستخدم (Gmail)</p>
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+          <input id="permEmail" type="email" required placeholder="user@gmail.com" dir="ltr" class="rounded-xl border border-slate-300 px-3 py-2 text-xs bg-white outline-none" />
+          <input id="permName" type="text" placeholder="الاسم (اختياري)" class="rounded-xl border border-slate-300 px-3 py-2 text-xs bg-white outline-none" />
+          <select id="permRole" class="rounded-xl border border-slate-300 px-3 py-2 text-xs bg-white font-bold outline-none">
+            <option value="treasurer">أمين صندوق (إضافة وتعديل)</option>
+            <option value="viewer">مشاهد فقط (عرض وتصدير)</option>
+          </select>
+        </div>
+        <div>
+          <p class="text-[11px] font-bold text-slate-700 mb-1.5">الخدمات المسموح بالوصول إليها:</p>
+          <div id="permServicesCheckboxes" class="flex flex-wrap gap-2"></div>
+        </div>
+        <button type="submit" class="w-full py-2.5 rounded-xl bg-purple-700 hover:bg-purple-800 text-white text-xs font-bold transition">حفظ صلاحية المستخدم</button>
+      </form>
+
+      <div>
+        <h4 class="text-xs font-bold text-slate-700 mb-2">المستخدمون المسجلون</h4>
+        <div id="usersPermList" class="space-y-2"></div>
+      </div>
+
+      <div class="p-3.5 rounded-xl bg-rose-50 border border-rose-200 flex items-center justify-between gap-2">
+        <div>
+          <p class="text-xs font-bold text-rose-900">فرمتة الخدمة الحالية بالكامل (للمالك فقط)</p>
+          <p class="text-[11px] text-rose-700">حذف جميع معاملات وخدام الخدمة الحالية والبدء على نضافة</p>
+        </div>
+        <button id="btnFormatActiveService" type="button" class="px-3 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold shrink-0">فرمتة الخدمة</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: MANAGE SERVICES (Owner Only) -->
+  <div id="modalServices" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-lg w-full p-5 shadow-xl max-h-[90vh] overflow-y-auto">
+      <div class="flex items-center justify-between mb-4">
+        <h3 class="text-lg font-extrabold text-slate-800">⛪ إدارة خدمات الكنيسة</h3>
+        <button type="button" class="close-modal p-1.5 rounded-lg hover:bg-slate-100 text-slate-500">✕</button>
+      </div>
+      <form id="formAddService" class="space-y-3 bg-slate-50 p-3.5 rounded-xl border border-slate-200 mb-4">
+        <div class="flex items-center justify-between">
+          <p id="serviceFormTitle" class="text-xs font-bold text-slate-700">إضافة خدمة جديدة</p>
+          <button id="btnCancelEditService" type="button" class="hidden text-xs font-bold text-rose-600 hover:underline">إلغاء التعديل</button>
+        </div>
+        <input id="editServiceId" type="hidden" />
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          <input id="newServiceName" type="text" required placeholder="اسم الخدمة" class="rounded-xl border border-slate-300 px-3 py-2 text-sm bg-white outline-none" />
+          <input id="newServiceFee" type="number" min="1" step="1" required placeholder="الشهرية الافتراضية (ج.م)" class="rounded-xl border border-slate-300 px-3 py-2 text-sm bg-white outline-none" />
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 items-center">
+          <label class="flex items-center justify-center gap-1.5 rounded-xl border border-dashed border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-700 cursor-pointer hover:bg-slate-100">
+            <span>اختيار لوجو</span>
+            <input id="newServiceLogoInput" type="file" accept="image/*" class="hidden" />
+          </label>
+          <label class="flex items-center justify-between gap-2 rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs font-bold text-slate-700"><span>اللون الأساسي</span><input id="newServiceColor1" type="color" value="#0f766e" class="w-7 h-7 rounded cursor-pointer border-0 bg-transparent" /></label>
+          <label class="flex items-center justify-between gap-2 rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs font-bold text-slate-700"><span>اللون الثانوي</span><input id="newServiceColor2" type="color" value="#f59e0b" class="w-7 h-7 rounded cursor-pointer border-0 bg-transparent" /></label>
+        </div>
+        <div id="newServiceLogoPreviewWrap" class="hidden items-center gap-2 text-xs text-slate-600">
+          <img id="newServiceLogoPreview" src="" alt="معاينة" class="w-10 h-10 rounded-lg object-cover border border-slate-200" />
+          <button id="btnClearServiceLogo" type="button" class="text-rose-600 font-bold hover:underline">إزالة اللوجو</button>
+        </div>
+        <button id="btnSubmitServiceForm" type="submit" class="w-full py-2.5 rounded-xl srv-btn-primary text-xs font-bold transition">+ إضافة الخدمة</button>
+      </form>
+      <div id="servicesModalList" class="space-y-2"></div>
+    </div>
+  </div>
+
+  <!-- MODAL: SETTINGS & TRASH -->
+  <div id="modalSettings" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-md w-full shadow-xl max-h-[85dvh] flex flex-col overflow-hidden text-sm">
+      <div class="flex items-center justify-between px-5 py-4 border-b border-slate-100 shrink-0">
+        <h3 class="text-lg font-extrabold text-slate-800">⚙️ الإعدادات والنسخ الاحتياطي</h3>
+        <button type="button" class="close-modal p-1.5 rounded-lg hover:bg-slate-100 text-slate-500">✕</button>
+      </div>
+      <div class="p-5 overflow-y-auto flex-1 space-y-3">
+        <div class="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 space-y-2">
+          <div class="flex items-center justify-between">
+            <p class="font-bold text-emerald-900 text-xs">مزامنة مع Google Sheets أونلاين</p>
+            <button id="btnCopyGasCode" type="button" class="text-[11px] font-bold px-2 py-1 rounded-lg bg-emerald-700 text-white hover:bg-emerald-800">نسخ كود Apps Script</button>
+          </div>
+          <input id="sheetsUrlInput" type="url" placeholder="https://script.google.com/macros/s/.../exec" class="w-full rounded-xl border border-emerald-300 bg-white px-3 py-2 text-xs outline-none" dir="ltr" />
+          <div class="grid grid-cols-2 gap-2">
+            <input id="sheetsTokenInput" type="text" placeholder="الرمز السري (church2026)" class="w-full rounded-xl border border-emerald-300 bg-white px-3 py-2 text-xs outline-none" dir="ltr" />
+            <button id="btnSaveAndSyncSheets" type="button" class="rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold py-2">حفظ ومزامنة</button>
+          </div>
+          <p id="sheetsLastSyncLabel" class="text-[10px] text-emerald-700 font-semibold"></p>
+        </div>
+        <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
+          <p class="font-bold text-slate-800 text-xs">🗑️ سجل المحذوفات (محمي بخطوتين)</p>
+          <button id="btnStep1Trash" type="button" class="w-full py-2 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-800 text-xs font-bold transition">فتح سجل المحذوفات (الخطوة 1 من 2)</button>
+          <div id="trashStep2Wrap" class="hidden space-y-2 pt-1">
+            <p class="text-[11px] text-rose-700 font-bold">تأكيد: هل تريد عرض سجل المحذوفات؟</p>
+            <button id="btnStep2Trash" type="button" class="w-full py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold transition">نعم، اعرض سجل المحذوفات</button>
+          </div>
+        </div>
+        <div class="grid grid-cols-2 gap-2">
+          <button id="btnBackupJson" type="button" class="py-2.5 px-3 rounded-xl bg-slate-800 hover:bg-slate-900 text-white text-xs font-bold transition text-center">تنزيل نسخة (JSON)</button>
+          <label class="owner-only block py-2.5 px-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold text-center cursor-pointer transition">
+            استعادة نسخة (JSON)
+            <input id="inputRestoreJson" type="file" accept=".json" class="hidden" />
+          </label>
+        </div>
+        <button id="btnForceUpdateApp" type="button" class="w-full py-2.5 px-4 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold transition text-center">🔄 تحديث التطبيق ومسح الكاش</button>
+      </div>
+      <div class="px-5 py-3 border-t border-slate-100 bg-slate-50 shrink-0">
+        <button id="btnSignOut" type="button" class="hidden w-full py-2.5 px-4 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold">🚪 تسجيل الخروج</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: TRASH LOG -->
+  <div id="modalTrash" class="hidden fixed inset-0 z-50 bg-slate-900/55 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-xl w-full p-5 shadow-xl max-h-[85vh] overflow-y-auto">
+      <div class="flex items-center justify-between mb-3">
+        <div>
+          <h3 class="text-base font-extrabold text-slate-800">سجل المحذوفات (الخدمة الحالية)</h3>
+          <p class="text-xs text-slate-500">يمكنك استعادة أي عملية حُذفت أو مسحها نهائياً</p>
+        </div>
+        <button type="button" class="close-modal p-1.5 rounded-lg hover:bg-slate-100 text-slate-500">✕</button>
+      </div>
+      <div id="trashList" class="space-y-2"></div>
+    </div>
+  </div>
+
+  <!-- MODAL: EDIT SERVANT -->
+  <div id="modalEditServant" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-sm w-full p-5 shadow-xl">
+      <div class="flex items-center justify-between mb-3">
+        <h3 class="text-base font-extrabold text-slate-800">تعديل بيانات الخادم</h3>
+        <button type="button" class="close-modal p-1.5 rounded-lg hover:bg-slate-100 text-slate-500">✕</button>
+      </div>
+      <form id="formEditServant" class="space-y-3">
+        <input id="editSrvId" type="hidden" />
+        <div><label class="block text-xs font-bold text-slate-700 mb-1">اسم الخادم *</label><input id="editSrvName" type="text" required class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm outline-none" /></div>
+        <div><label class="block text-xs font-bold text-slate-700 mb-1">رقم الموبايل</label><input id="editSrvPhone" type="tel" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm outline-none" /></div>
+        <div><label class="block text-xs font-bold text-slate-700 mb-1">الصفة / الفصل</label><input id="editSrvRole" type="text" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm outline-none" /></div>
+        <div>
+          <label class="block text-xs font-bold text-slate-700 mb-1">حالة الخادم</label>
+          <select id="editSrvActive" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm bg-white font-bold outline-none">
+            <option value="true">نشط (يظهر في شهريات الشهر)</option>
+            <option value="false">غير نشط حالياً (موقوف مؤقتاً)</option>
+          </select>
+        </div>
+        <div class="flex items-center justify-end gap-2 pt-2">
+          <button type="button" class="close-modal px-4 py-2 rounded-xl bg-slate-100 text-slate-700 text-xs font-bold">إلغاء</button>
+          <button type="submit" class="px-5 py-2 rounded-xl srv-btn-primary text-xs font-bold">حفظ التعديل</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: EDIT TRANSACTION -->
+  <div id="modalEditTx" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-md w-full p-5 shadow-xl max-h-[90vh] overflow-y-auto">
+      <div class="flex items-center justify-between mb-3">
+        <h3 id="editTxModalTitle" class="text-lg font-extrabold text-slate-800">تعديل المعاملة</h3>
+        <button type="button" class="close-modal p-1.5 rounded-lg hover:bg-slate-100 text-slate-500">✕</button>
+      </div>
+      <div id="editTxTimestamps" class="mb-3 p-2.5 rounded-xl bg-slate-50 border border-slate-200 text-[11px] text-slate-600 space-y-0.5"></div>
+      <form id="formEditTx" class="space-y-3">
+        <input id="editTxId" type="hidden" />
+        <input id="editTxType" type="hidden" />
+        <div id="editServantWrap" class="hidden"><label class="block text-xs font-bold text-slate-700 mb-1">اسم الخادم *</label><select id="editTxServantId" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm bg-white outline-none"></select></div>
+        <div id="editDonorTypeWrap" class="hidden">
+          <label class="block text-xs font-bold text-slate-700 mb-1">مصدر التبرع</label>
+          <div class="grid grid-cols-2 gap-2">
+            <label class="cursor-pointer"><input type="radio" name="editDonorType" value="servant" class="peer sr-only" /><div class="text-center py-1.5 px-2 rounded-xl border border-slate-300 text-xs font-bold peer-checked:bg-indigo-50 peer-checked:border-indigo-600 peer-checked:text-indigo-700">خادم من الخدمة</div></label>
+            <label class="cursor-pointer"><input type="radio" name="editDonorType" value="other" class="peer sr-only" /><div class="text-center py-1.5 px-2 rounded-xl border border-slate-300 text-xs font-bold peer-checked:bg-indigo-50 peer-checked:border-indigo-600 peer-checked:text-indigo-700">متبرع آخر / عام</div></label>
+          </div>
+        </div>
+        <div id="editCustomNameWrap" class="hidden"><label class="block text-xs font-bold text-slate-700 mb-1">اسم المتبرع *</label><input id="editTxCustomName" type="text" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm outline-none" /></div>
+        <div id="editMonthYearWrap" class="hidden grid grid-cols-2 gap-3">
+          <div><label class="block text-xs font-bold text-slate-700 mb-1">عن شهر *</label><select id="editTxMonth" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm bg-white outline-none"></select></div>
+          <div><label class="block text-xs font-bold text-slate-700 mb-1">السنة *</label><input id="editTxYear" type="number" min="2020" max="2040" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm outline-none" /></div>
+        </div>
+        <div id="editCategoryWrap" class="hidden"><label class="block text-xs font-bold text-slate-700 mb-1">التصنيف *</label><select id="editTxCategory" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm bg-white outline-none"></select></div>
+        <div id="editTitleWrap" class="hidden"><label class="block text-xs font-bold text-slate-700 mb-1">البيان *</label><input id="editTxTitle" type="text" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm outline-none" /></div>
+        <div class="grid grid-cols-2 gap-3">
+          <div><label class="block text-xs font-bold text-slate-700 mb-1">المبلغ (ج.م) *</label><input id="editTxAmount" type="number" step="0.5" min="1" required class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm font-bold outline-none" /></div>
+          <div><label class="block text-xs font-bold text-slate-700 mb-1">التاريخ *</label><input id="editTxDate" type="date" required class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm outline-none" /></div>
+        </div>
+        <div><label class="block text-xs font-bold text-slate-700 mb-1">ملاحظات</label><input id="editTxNotes" type="text" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm outline-none" /></div>
+        <div class="flex items-center justify-end gap-2 pt-2">
+          <button type="button" class="close-modal px-4 py-2 rounded-xl bg-slate-100 text-slate-700 text-xs font-bold">إلغاء</button>
+          <button type="submit" class="px-5 py-2 rounded-xl srv-btn-primary text-xs font-bold">حفظ التعديلات</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: CONFIRMATION -->
+  <div id="modalConfirm" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-sm w-full p-5 shadow-xl">
+      <h4 id="confirmTitle" class="text-base font-extrabold text-slate-800 mb-2">تأكيد</h4>
+      <p id="confirmMessage" class="text-xs text-slate-600 mb-4 leading-relaxed"></p>
+      <div class="flex items-center justify-end gap-2">
+        <button id="confirmCancel" type="button" class="px-4 py-2 rounded-xl bg-slate-100 text-slate-700 text-xs font-bold">إلغاء</button>
+        <button id="confirmOk" type="button" class="px-4 py-2 rounded-xl bg-rose-600 text-white text-xs font-bold">تأكيد</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="hidden fixed top-16 left-1/2 -translate-x-1/2 z-50 bg-slate-900 text-white text-xs font-bold px-4 py-2.5 rounded-xl shadow-lg"></div>
+
+  <!-- App code: plain scripts, loaded in this order (see README in src/app) -->
+  <script src="./src/config/firebase-config.js"></script>
+  <script src="./src/state/store.js"></script>
+  <script src="./src/services/permissions.js"></script>
+  <script src="./src/app/constants.js"></script>
+  <script src="./src/app/helpers.js"></script>
+  <script src="./src/app/state.js"></script>
+  <script src="./src/app/access.js"></script>
+  <script src="./src/app/selectors.js"></script>
+  <script src="./src/app/ui-common.js"></script>
+  <script src="./src/app/render/core.js"></script>
+  <script src="./src/app/render/dashboard.js"></script>
+  <script src="./src/app/render/lists.js"></script>
+  <script src="./src/app/render/admin.js"></script>
+  <script src="./src/app/export.js"></script>
+  <script src="./src/app/firebase.js"></script>
+  <script src="./src/app/events/setup.js"></script>
+  <script src="./src/app/events/navigation.js"></script>
+  <script src="./src/app/events/modals.js"></script>
+  <script src="./src/app/events/owner.js"></script>
+  <script src="./src/app/events/trash.js"></script>
+  <script src="./src/app/events/services.js"></script>
+  <script src="./src/app/events/entries.js"></script>
+  <script src="./src/app/events/actions.js"></script>
+  <script src="./src/app/events/table-actions.js"></script>
+  <script src="./src/app/events/reports.js"></script>
+  <script src="./src/app/events/backup.js"></script>
+  <script src="./src/app/main.js"></script>
+  <script src="./src/app/pwa.js"></script>
+</body>
+</html>
